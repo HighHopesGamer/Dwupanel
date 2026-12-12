@@ -116,19 +116,31 @@ enum Checksum {
         ChecksumKind(rawValue: (name as NSString).pathExtension.lowercased()) != nil
     }
 
+    /// Bytes that `verify` will have to read.
+    static func listedBytes(_ file: String) -> Int64 {
+        guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return 0 }
+        let isSFV = (file as NSString).pathExtension.lowercased() == "sfv"
+        return entries(text, isSFV: isSFV).reduce(0) { $0 + ((try? Sys.info(file.parentPath.appendingPath($1.name)))??.size ?? 0) }
+    }
+
+    private static func entries(_ text: String, isSFV: Bool) -> [(sum: String, name: String)] {
+        text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix(";") }.compactMap { line in
+            let parts = line.trimmingCharacters(in: .whitespaces)
+            guard let space = isSFV ? parts.lastIndex(of: " ") : parts.firstIndex(of: " ") else { return nil }
+            let first = String(parts[..<space]), second = String(parts[parts.index(after: space)...])
+            var name = isSFV ? first : second
+            while let c = name.first, c == " " || c == "*" { name.removeFirst() }
+            return (isSFV ? second : first, name.replacingOccurrences(of: "\\", with: "/"))
+        }
+    }
+
     static func verify(_ file: String, token: CancelToken,
                        progress: (Int64, String) -> Void = { _, _ in }) throws -> (good: Int, issues: [Issue]) {
         guard let kind = ChecksumKind(rawValue: (file as NSString).pathExtension.lowercased()) else { throw PosixError(code: EINVAL) }
         let text = String(decoding: try Data(contentsOf: URL(fileURLWithPath: file)), as: UTF8.self)
         var good = 0, issues: [Issue] = []
-        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix(";") {
-            let parts = line.trimmingCharacters(in: .whitespaces)
-            guard let space = kind == .sfv ? parts.lastIndex(of: " ") : parts.firstIndex(of: " ") else { continue }
-            let first = String(parts[..<space]), second = String(parts[parts.index(after: space)...])
-            let sum = kind == .sfv ? second : first
-            var name = kind == .sfv ? first : second
-            while let c = name.first, c == " " || c == "*" { name.removeFirst() }
-            let path = file.parentPath.appendingPath(name.replacingOccurrences(of: "\\", with: "/"))
+        for (sum, name) in entries(text, isSFV: kind == .sfv) {
+            let path = file.parentPath.appendingPath(name)
             do {
                 if try of(path, kind, token: token, progress: { progress($0, name) }).lowercased() == sum.lowercased() { good += 1 }
                 else { issues.append(Issue(path: path, reason: .checksumMismatch)) }

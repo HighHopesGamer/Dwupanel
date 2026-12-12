@@ -31,18 +31,23 @@ final class Work: Job {
     private(set) var outcome = ""
     private(set) var issues: [Issue] = []
     private(set) var isFailed = false
-    private var done: Int64 = 0
-    private let total: Int64
+    private(set) var done: Int64 = 0
+    let total: Int64
+    /// What `done` and `total` count.
+    enum Unit { case bytes, items }
+    let unit: Unit
+    let started = Date.now
     var isPaused = false { didSet { token.setPaused(isPaused) } }
     @ObservationIgnored private let token = CancelToken()
 
     var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
 
     /// - Parameter total: expected number of bytes; 0 when unknown.
-    init(_ title: String, total: Int64 = 0, work: @escaping @Sendable (CancelToken, @escaping Report) throws -> JobResult,
+    init(_ title: String, total: Int64 = 0, unit: Unit = .bytes, work: @escaping @Sendable (CancelToken, @escaping Report) throws -> JobResult,
          completion: ((Result<JobResult, Error>) -> Bool)? = nil) {
         self.title = title
         self.total = total
+        self.unit = unit
         let token = token
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "File operation")
         Task {

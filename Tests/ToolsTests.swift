@@ -35,6 +35,13 @@ import Testing
         let file = s.dst.appendingPath("a.zip")
         _ = try Archive.create(file, from: [s.src.appendingPath("2026")], format: .zip)
         #expect(try run("/usr/bin/unzip", ["-tq", file]) == 0)
+        // Windows and Linux show "ń" properly only as one character, in names flagged as UTF-8.
+        let script = """
+        import sys, unicodedata, zipfile
+        z = zipfile.ZipFile(sys.argv[1]).infolist()
+        sys.exit(0 if any(not i.filename.isascii() for i in z) and all(i.filename.isascii() or (i.flag_bits & 0x800 and unicodedata.is_normalized('NFC', i.filename)) for i in z) else 1)
+        """
+        #expect(try run("/usr/bin/python3", ["-c", script, file]) == 0)
         #expect(try run("/usr/bin/ditto", ["-xk", file, s.dst.appendingPath("ditto")]) == 0)
         #expect(s.read(s.dst, "ditto/2026/Styczeń/żółw.jpg") == "zdjęcie")
     }

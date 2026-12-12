@@ -35,8 +35,8 @@ struct WorkSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(work.title).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle)
             if work.isRunning {
-                if work.fraction > 0 { ProgressView(value: work.fraction) } else { ProgressView().progressViewStyle(.linear) }
-                Text(work.detail.isEmpty ? " " : work.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                ProgressDetails(fraction: work.fraction, current: work.detail, done: work.done, total: work.total, unit: work.unit,
+                                started: work.started, isPaused: work.isPaused)
             } else {
                 let isFine = work.issues.isEmpty && !work.isFailed
                 Label(work.isFailed ? work.outcome : loc(isFine ? "report.done" : "report.issues") + (work.outcome.isEmpty ? "" : " · " + work.outcome),

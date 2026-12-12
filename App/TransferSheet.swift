@@ -23,7 +23,11 @@ struct TransferSheet: View {
                     if showsList, let plan = model.plan { PlanList(plan: plan, policy: model.policy).frame(width: 340) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-            case .running: RunningView(progress: model.progress, started: model.started, isStopping: model.isStopping)
+            case .running: VStack(alignment: .leading, spacing: 6) {
+                    ProgressDetails(fraction: model.fraction, current: model.isStopping ? loc("run.stopping") : model.detail,
+                                    done: model.progress.doneBytes, total: model.progress.totalBytes, started: model.started, isPaused: model.isPaused)
+                    Text(loc("run.files", model.progress.doneItems, model.progress.totalItems)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             case .finished: if let report = model.report { ReportView(report: report, kind: model.kind) }
             case .failed: Label(model.failure, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
             }
@@ -236,30 +240,45 @@ private struct PlanRow: View {
     }
 }
 
-private struct RunningView: View {
-    let progress: TransferProgress
+/// The one progress display used by every operation: bar, percentage, amount, speed and time left.
+struct ProgressDetails: View {
+    let fraction: Double
+    let current: String
+    let done: Int64
+    let total: Int64
+    var unit = Work.Unit.bytes
     let started: Date
-    let isStopping: Bool
+    let isPaused: Bool
     private let loc = Localizer.shared
 
+    private var timeLeft: String? {
+        let elapsed = Date.now.timeIntervalSince(started)
+        guard !isPaused, elapsed > 2, fraction > 0.01, fraction < 1 else { return nil }
+        let style = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)
+        return Duration.seconds((elapsed / fraction - elapsed).rounded(.up)).formatted(style.locale(loc.locale))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ProgressView(value: progress.fraction)
-            Text(isStopping ? loc("run.stopping") : progress.current)
-                .lineLimit(1).truncationMode(.middle)
-            HStack {
-                Text(loc("run.files", progress.doneItems, progress.totalItems))
-                Spacer()
-                Text(loc("run.bytes", loc.bytes(progress.doneBytes), loc.bytes(progress.totalBytes)))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                // Without a known total the bar only shows that work goes on.
+                if total > 0 { ProgressView(value: fraction) } else { ProgressView().progressViewStyle(.linear) }
+                if total > 0 { Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().fontWeight(.semibold).frame(width: 46, alignment: .trailing) }
+            }
+            Text(isPaused ? loc("run.paused") : current.isEmpty ? " " : current).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 6) {
+                if total > 0 {
+                    Text(unit == .bytes ? loc("run.bytes", loc.bytes(done), loc.bytes(total)) : loc("run.files", Int(done), Int(total)))
+                } else if done > 0, unit == .bytes { Text(loc.bytes(done)) }
                 let elapsed = Date.now.timeIntervalSince(started)
-                if elapsed > 1, progress.doneBytes > 0 {
-                    Text(verbatim: "· \(loc.bytes(Int64(Double(progress.doneBytes) / elapsed)))/s")
-                }
+                if unit == .bytes, !isPaused, elapsed > 1, done > 0 { Text(verbatim: "· \(loc.bytes(Int64(Double(done) / elapsed)))/s") }
+                Spacer()
+                if let timeLeft { Text(loc("run.left", timeLeft)) }
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 }
 

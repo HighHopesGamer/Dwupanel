@@ -24,7 +24,7 @@ private typealias Handle = OpaquePointer
 @_silgen_name("archive_entry_is_encrypted") private func archive_entry_is_encrypted(_ e: Handle) -> Int32
 @_silgen_name("archive_entry_new") private func archive_entry_new() -> Handle
 @_silgen_name("archive_entry_free") private func archive_entry_free(_ e: Handle)
-@_silgen_name("archive_entry_update_pathname_utf8") private func archive_entry_update_pathname_utf8(_ e: Handle, _ s: UnsafePointer<CChar>) -> Int32
+@_silgen_name("archive_entry_set_pathname") private func archive_entry_set_pathname(_ e: Handle, _ s: UnsafePointer<CChar>)
 @_silgen_name("archive_entry_update_symlink_utf8") private func archive_entry_update_symlink_utf8(_ e: Handle, _ s: UnsafePointer<CChar>) -> Int32
 @_silgen_name("archive_entry_set_size") private func archive_entry_set_size(_ e: Handle, _ n: Int64)
 @_silgen_name("archive_entry_set_mtime") private func archive_entry_set_mtime(_ e: Handle, _ s: Int, _ ns: Int)
@@ -314,7 +314,7 @@ enum Archive {
 
     // MARK: Writing
 
-    /// Packs files and folders. The archive appears under its name only once complete and checked;
+    /// Packs files and folders. Reading and the final check each report half of the bytes. The archive appears under its name only once complete and checked;
     /// an existing file is never replaced.
     static func create(_ target: String, from sources: [String], format: ArchiveFormat, password: String? = nil,
                        token: CancelToken = CancelToken(),
@@ -334,7 +334,6 @@ enum Archive {
         case .tarGz: try require(archive_write_set_format_pax_restricted(a)); try require(archive_write_add_filter_gzip(a))
         case .tarXz: try require(archive_write_set_format_pax_restricted(a)); try require(archive_write_add_filter_xz(a))
         }
-        if format == .zip { _ = archive_write_set_options(a, "hdrcharset=UTF-8") }
         if let password, !password.isEmpty {
             guard format.allowsPassword else { throw ArchiveError.unreadable("password") }
             let rc = archive_write_set_options(a, "zip:encryption=aes256")
@@ -367,7 +366,8 @@ enum Archive {
             defer { archive_entry_free(entry) }
             // Composed characters: other systems show "ó" correctly only this way.
             let stored = name.precomposedStringWithCanonicalMapping + (info.kind == .directory ? "/" : "")
-            _ = archive_entry_update_pathname_utf8(entry, stored)
+            // (The "utf8" variant of this function would decompose them again on a Mac.)
+            archive_entry_set_pathname(entry, stored)
             archive_entry_set_mtime(entry, Int(info.modified), 0)
             let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0o644
             archive_entry_set_perm(entry, mode_t(mode & 0o777))
@@ -391,7 +391,7 @@ enum Archive {
                     if n == 0 { throw PosixError(code: EIO) }
                     if archive_write_data(a, buffer, n) < 0 { throw ArchiveError.unreadable(text(a)) }
                     left -= Int64(n)
-                    progress(Int64(n), name)
+                    progress(Int64(n) / 2, name)
                 }
             }
             count += 1
@@ -412,7 +412,7 @@ enum Archive {
         isOpen = false
         _ = archive_write_free(a)
         try Sys.flush(partial)
-        _ = try test(partial, password: password, token: token)
+        _ = try test(partial, password: password, token: token) { progress($0 / 2, $1) }
         try Sys.renameExclusive(partial, target)
         return (count, issues)
     }

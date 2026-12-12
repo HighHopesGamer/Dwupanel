@@ -496,7 +496,8 @@ final class AppModel {
     }
 
     private func test(_ file: String, password: String?) {
-        start(Work(loc("act.testArchive") + ": " + file.fileName) { token, report in
+        let total = (try? Archive.list(file, password: password))?.reduce(Int64(0)) { $0 + max(0, $1.size) } ?? 0
+        start(Work(loc("act.testArchive") + ": " + file.fileName, total: total) { token, report in
             JobResult(text: "\(try Archive.test(file, password: password, token: token, progress: report))")
         } completion: { result in
             guard case .failure(ArchiveError.passwordNeeded(let wrong)) = result else { return false }
@@ -552,7 +553,7 @@ final class AppModel {
     }
 
     private func verify(_ file: String) {
-        start(Work(loc("act.verifyChecksums") + ": " + file.fileName) { token, report in
+        start(Work(loc("act.verifyChecksums") + ": " + file.fileName, total: Checksum.listedBytes(file)) { token, report in
             let r = try Checksum.verify(file, token: token, progress: report)
             return JobResult(text: "✓ \(r.good)", issues: r.issues)
         })
@@ -665,24 +666,35 @@ final class AppModel {
     func confirm(_ deletion: Deletion) {
         closeSheet()
         active.finishMarks()
-        Task {
-            let issues = await Task.detached(priority: .userInitiated) {
-                var issues: [Issue] = []
-                for entry in deletion.entries {
-                    let url = URL(fileURLWithPath: entry.path)
-                    do {
-                        if deletion.permanent { try FileManager.default.removeItem(at: url) }
-                        else { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
-                    } catch {
-                        let posix = (error as NSError).underlyingErrors.first as NSError?
-                        let code = posix?.domain == NSPOSIXErrorDomain ? Int32(posix!.code) : EPERM
-                        issues.append(Issue(path: entry.path, reason: .system(code)))
-                    }
+        let failed = loc("delete.failed")
+        let title = loc(deletion.permanent ? "delete.running" : "delete.runningTrash")
+        let work = Work(title, total: deletion.entries.count > 1 ? Int64(deletion.entries.count) : 0, unit: .items) { token, report in
+            var issues: [Issue] = []
+            for entry in deletion.entries {
+                try token.check()
+                let url = URL(fileURLWithPath: entry.path)
+                do {
+                    if deletion.permanent { try FileManager.default.removeItem(at: url) }
+                    else { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+                } catch {
+                    let posix = (error as NSError).underlyingErrors.first as NSError?
+                    let code = posix?.domain == NSPOSIXErrorDomain ? Int32(posix!.code) : EPERM
+                    issues.append(Issue(path: entry.path, reason: .system(code)))
                 }
-                return issues
-            }.value
-            refreshBoth()
-            if !issues.isEmpty { sheet = .message(title: loc("delete.failed"), issues: issues) }
+                report(1, entry.name)
+            }
+            return JobResult(text: "", issues: issues)
+        } completion: { result in
+            // Finished deletions need no report, only failures do.
+            if case .work = self.sheet { self.closeSheet() }
+            self.jobs.removeAll { $0.title == title && !$0.isRunning }
+            if case .success(let value) = result, !value.issues.isEmpty { self.sheet = .message(title: failed, issues: value.issues) }
+            return true
+        }
+        // A window appears only when it takes longer than a moment.
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if work.isRunning { if sheet == nil { start(work) } else { jobs.append(work) } }
         }
     }
 }
