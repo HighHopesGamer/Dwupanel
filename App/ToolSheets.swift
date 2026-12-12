@@ -231,7 +231,7 @@ struct PropertiesSheet: View {
     private let loc = Localizer.shared
 
     var body: some View {
-        ToolFrame(title: entries.count == 1 ? entries[0].name : loc("status.items", entries.count), width: 430, action: loc("button.save"),
+        ToolFrame(title: entries.count == 1 ? entries[0].name : loc("status.items", entries.count), width: 520, action: loc("button.save"),
                   isEnabled: old != nil && old != new, cancel: app.closeSheet, run: save) {
             if let total {
                 Text(loc("properties.size", loc.bytes(total.bytes), total.files, total.folders)).foregroundStyle(.secondary)
@@ -517,11 +517,11 @@ struct SearchSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
                     Text(loc("search.mask"))
-                    TextField("*.jpg;*.heic", text: $query.mask).focused($isFocused).gridCellColumns(3)
+                    TextField(String("*.jpg;*.heic"), text: $query.mask).focused($isFocused).gridCellColumns(3)
                 }
                 GridRow {
                     Text(loc("search.text"))
-                    TextField("", text: $query.text).gridCellColumns(3)
+                    TextField(loc("search.text"), text: $query.text, prompt: Text(verbatim: "")).gridCellColumns(3)
                 }
                 GridRow {
                     Text(loc("search.size"))
@@ -559,7 +559,7 @@ struct SearchSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 640)
+        .frame(width: 720)
         .onAppear { isFocused = true }
         .task(id: fullQuery) { await search(fullQuery) }
     }
@@ -603,7 +603,7 @@ struct ConnectSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(loc("act.connect")).font(.title3.weight(.semibold))
-            TextField("smb://nas.local/zdjecia", text: $address)
+            TextField(String("smb://nas.local/zdjecia"), text: $address)
                 .textFieldStyle(.roundedBorder).focused($isFocused).onSubmit(connect)
             Text(loc("connect.info")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !drives.nearby.isEmpty {

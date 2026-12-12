@@ -154,6 +154,7 @@ struct FileTable: NSViewRepresentable {
                     ? NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: loc("nav.up"))
                     : icon(for: entry)
                 cell.showIcon(size: thumbnails ? 48 : 16)
+                cell.icon?.imageScaling = entry.isParent ? .scaleNone : .scaleProportionallyUpOrDown
                 cell.loadToken = entry.path
                 if thumbnails, !entry.isFolder, !panel.isArchive { loadThumbnail(entry, into: cell) }
                 cell.icon?.alphaValue = entry.isHidden ? 0.5 : 1
