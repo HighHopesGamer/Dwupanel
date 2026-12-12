@@ -1,0 +1,109 @@
+import Foundation
+import Observation
+
+/// State of one copy or move: comparing → choosing → running → report.
+@MainActor @Observable
+final class TransferModel {
+    enum Phase { case planning, ready, running, finished, failed }
+
+    let sources: [String]
+    let destination: String
+    let kind: TransferKind
+
+    private(set) var phase = Phase.planning
+    private(set) var scanned = 0
+    private(set) var plan: TransferPlan?
+    private(set) var counts: [Relation: Int] = [:]
+    private(set) var summaries: [ConflictPolicy: TransferPlan.Summary] = [:]
+    private(set) var blocked: Set<ConflictPolicy> = []
+    private(set) var progress = TransferProgress()
+    private(set) var report: TransferReport?
+    private(set) var failure = ""
+    private(set) var started = Date.now
+    private(set) var isStopping = false
+
+    var policy = ConflictPolicy.onlyNewer
+    var keepReplaced = UserDefaults.standard.object(forKey: "keepReplaced") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepReplaced, forKey: "keepReplaced") }
+    }
+    var verify = UserDefaults.standard.bool(forKey: "verify") {
+        didSet { UserDefaults.standard.set(verify, forKey: "verify") }
+    }
+
+    @ObservationIgnored private var token = CancelToken()
+
+    init(sources: [String], destination: String, kind: TransferKind) {
+        self.sources = sources
+        self.destination = destination
+        self.kind = kind
+    }
+
+    var summary: TransferPlan.Summary { summaries[policy] ?? .init() }
+    var canStart: Bool { phase == .ready && summary.hasWork && !blocked.contains(policy) }
+    var hasConflicts: Bool { counts.contains { $0.key != .missing && $0.value > 0 } }
+
+    func prepare() {
+        let sources = sources, destination = destination, kind = kind, token = token
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result {
+                    let plan = try Planner.makePlan(sources: sources, destination: destination, kind: kind, token: token) { n in
+                        DispatchQueue.main.async { self.scanned = n }
+                    }
+                    let counts = Dictionary(uniqueKeysWithValues: Relation.allCases.map { ($0, plan.count($0)) })
+                    let summaries = Dictionary(uniqueKeysWithValues: ConflictPolicy.allCases.map { ($0, plan.summary($0)) })
+                    let blocked = Set(ConflictPolicy.allCases.filter(plan.lacksSpace))
+                    return (plan, counts, summaries, blocked)
+                }
+            }.value
+            switch result {
+            case .success(let value):
+                (plan, counts, summaries, blocked) = value
+                phase = .ready
+            case .failure(is CancellationError): break
+            case .failure(let error):
+                failure = Self.text(error)
+                phase = .failed
+            }
+        }
+    }
+
+    func start() {
+        guard canStart, let plan else { return }
+        phase = .running
+        started = .now
+        let options = TransferOptions(policy: policy, keepReplacedInTrash: keepReplaced, verify: verify)
+        let token = token
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Copying files")
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                var last = Date.distantPast
+                return TransferEngine.run(plan, options: options, token: token) { p in
+                    guard Date.now.timeIntervalSince(last) > 0.08 else { return }
+                    last = .now
+                    DispatchQueue.main.async { self.progress = p }
+                }
+            }.value
+            ProcessInfo.processInfo.endActivity(activity)
+            report = result
+            phase = .finished
+            AppModel.shared.refreshBoth()
+        }
+    }
+
+    func cancel() {
+        token.cancel()
+        isStopping = true
+    }
+
+    static func text(_ error: Error) -> String {
+        let loc = Localizer.shared
+        return switch error {
+        case PlanError.intoItself: loc("plan.intoItself")
+        case PlanError.sameFolder: loc("plan.sameFolder")
+        case PlanError.destinationNotFolder: loc("plan.noDestination")
+        case let posix as PosixError: loc.text(.system(posix.code))
+        default: error.localizedDescription
+        }
+    }
+}

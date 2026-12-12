@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleAllowMixedLocalizations</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>pl</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+</dict>
+</plist>
