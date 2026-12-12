@@ -164,7 +164,11 @@ enum Archive {
                 parent = parent.parentPath
             }
         }
-        return found.values.sorted { $0.path < $1.path }
+        // "._name" next to "name" only holds Finder details of a Mac.
+        return found.values.filter { entry in
+            let name = entry.path.fileName
+            return !name.hasPrefix("._") || found[entry.path.parentPath.isEmpty ? String(name.dropFirst(2)) : entry.path.parentPath + "/" + name.dropFirst(2)] == nil
+        }.sorted { $0.path < $1.path }
     }
 
     /// Reads everything and checks the stored checksums without writing. Returns the number of files.
@@ -197,6 +201,7 @@ enum Archive {
         var issues: [Issue] = []
         var made: Set<String> = [folder]
         var folderDates: [(String, Int)] = []
+        var companions: [String] = []
         var links: [(link: String, target: String, depth: Int)] = []
         let prefix = base.isEmpty ? "" : base + "/"
         let quarantine = attribute("com.apple.quarantine", of: path)
@@ -263,12 +268,17 @@ enum Archive {
                 fchmod(fd, permissions == 0 ? 0o644 : permissions | 0o600)
                 setDate(fd, archive_entry_mtime(entry))
                 complete = true
+                if target.fileName.hasPrefix("._") { companions.append(target) }
             } catch let e as PosixError {
                 if e.code == ENOSPC { throw e }
                 issues.append(Issue(path: name, reason: .system(e.code)))
             } catch ArchiveError.unreadable {
                 issues.append(Issue(path: name, reason: .damaged))
             }
+        }
+        for path in companions where (try? Sys.info(path.parentPath.appendingPath(String(path.fileName.dropFirst(2))))) != .some(nil) {
+            // Removed only when it really is such a companion file (AppleDouble, 0x00051607).
+            if let file = FileHandle(forReadingAtPath: path), let start = try? file.read(upToCount: 4), start == Data([0, 5, 22, 7]) { unlink(path) }
         }
         for link in links {
             // Only links that stay inside the extracted folder.

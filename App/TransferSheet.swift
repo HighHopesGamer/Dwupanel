@@ -28,7 +28,7 @@ struct TransferSheet: View {
                                     done: model.progress.doneBytes, total: model.progress.totalBytes, started: model.started, isPaused: model.isPaused)
                     Text(loc("run.files", model.progress.doneItems, model.progress.totalItems)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-            case .finished: if let report = model.report { ReportView(report: report, kind: model.kind) }
+            case .finished: if let report = model.report { ReportView(report: report, createdKey: model.createdKey) }
             case .failed: Label(model.failure, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
             }
             buttons
@@ -240,6 +240,22 @@ private struct PlanRow: View {
     }
 }
 
+/// Shows the exact value at once; the system bar lags behind while it animates.
+struct ProgressBar: View {
+    let fraction: Double
+    var body: some View {
+        Capsule().fill(Color.primary.opacity(0.1))
+            .overlay(alignment: .leading) {
+                GeometryReader { box in
+                    Capsule().fill(Color("AccentColor")).frame(width: max(8, box.size.width * min(1, max(0, fraction))))
+                }
+            }
+            .frame(height: 8)
+            .accessibilityElement()
+            .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
+    }
+}
+
 /// The one progress display used by every operation: bar, percentage, amount, speed and time left.
 struct ProgressDetails: View {
     let fraction: Double
@@ -262,7 +278,7 @@ struct ProgressDetails: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 // Without a known total the bar only shows that work goes on.
-                if total > 0 { ProgressView(value: fraction) } else { ProgressView().progressViewStyle(.linear) }
+                if total > 0 { ProgressBar(fraction: fraction) } else { ProgressView().progressViewStyle(.linear) }
                 if total > 0 { Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().fontWeight(.semibold).frame(width: 46, alignment: .trailing) }
             }
             Text(isPaused ? loc("run.paused") : current.isEmpty ? " " : current).lineLimit(1).truncationMode(.middle)
@@ -284,7 +300,7 @@ struct ProgressDetails: View {
 
 private struct ReportView: View {
     let report: TransferReport
-    let kind: TransferKind
+    let createdKey: String
     private let loc = Localizer.shared
 
     private var headline: (String, String) {
@@ -296,7 +312,7 @@ private struct ReportView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(loc(headline.0), systemImage: headline.1).font(.headline)
             VStack(alignment: .leading, spacing: 5) {
-                CountRow(symbol: "plus.circle", text: loc(kind == .copy ? "report.created" : "report.moved", report.created), dimmed: false)
+                CountRow(symbol: "plus.circle", text: loc(createdKey, report.created), dimmed: false)
                 CountRow(symbol: "arrow.triangle.2.circlepath", text: loc("report.replaced", report.replaced), dimmed: false)
                 CountRow(symbol: "minus.circle", text: loc("report.skipped", report.skipped), dimmed: true)
             }

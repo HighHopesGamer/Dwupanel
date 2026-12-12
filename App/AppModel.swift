@@ -491,14 +491,14 @@ final class AppModel {
         active.finishMarks()
         start(Work(loc("pack.title", target.fileName), total: Checksum.files(sources).reduce(0) { $0 + $1.size }) { token, report in
             let r = try Archive.create(target, from: sources, format: format, password: password, token: token, progress: report)
-            return JobResult(text: "\(r.count)", issues: r.issues, path: target)
+            return JobResult(counts: [("report.packed", r.count)], issues: r.issues)
         } completion: { _ in false })
     }
 
     private func test(_ file: String, password: String?) {
         let total = (try? Archive.list(file, password: password))?.reduce(Int64(0)) { $0 + max(0, $1.size) } ?? 0
         start(Work(loc("act.testArchive") + ": " + file.fileName, total: total) { token, report in
-            JobResult(text: "\(try Archive.test(file, password: password, token: token, progress: report))")
+            JobResult(counts: [("report.good", try Archive.test(file, password: password, token: token, progress: report))])
         } completion: { result in
             guard case .failure(ArchiveError.passwordNeeded(let wrong)) = result else { return false }
             self.ask(password: wrong) { self.test(file, password: $0) }
@@ -533,7 +533,7 @@ final class AppModel {
         guard let target else { return }
         let total = (try? Sys.info(file))??.size ?? 0
         start(Work(loc("act.split") + ": " + file.fileName, total: total) { token, report in
-            JobResult(text: "\(try Splitter.split(file, into: target, partSize: size, token: token, progress: report))")
+            JobResult(counts: [("report.parts", try Splitter.split(file, into: target, partSize: size, token: token, progress: report))])
         })
     }
 
@@ -548,14 +548,14 @@ final class AppModel {
     func createChecksums(_ sources: [String], to target: String, kind: ChecksumKind) {
         active.finishMarks()
         start(Work(loc("act.createChecksums") + ": " + target.fileName, total: Checksum.files(sources).reduce(0) { $0 + $1.size }) { token, report in
-            JobResult(text: "\(try Checksum.create(target, sources: sources, kind: kind, token: token, progress: report))")
+            JobResult(counts: [("report.files", try Checksum.create(target, sources: sources, kind: kind, token: token, progress: report))])
         })
     }
 
     private func verify(_ file: String) {
         start(Work(loc("act.verifyChecksums") + ": " + file.fileName, total: Checksum.listedBytes(file)) { token, report in
             let r = try Checksum.verify(file, token: token, progress: report)
-            return JobResult(text: "✓ \(r.good)", issues: r.issues)
+            return JobResult(counts: [("report.good", r.good)], issues: r.issues)
         })
     }
 
@@ -575,7 +575,7 @@ final class AppModel {
                 issues += r.issues
                 if r.cancelled { throw CancellationError() }
             }
-            return JobResult(text: "+\(created)  ↻\(replaced)", issues: issues)
+            return JobResult(counts: [("report.created", created), ("report.replaced", replaced)], issues: issues)
         })
     }
 

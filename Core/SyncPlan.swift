@@ -25,7 +25,9 @@ struct SyncPlan: Sendable {
     static func make(left: String, right: String, token: CancelToken = CancelToken(),
                      onProgress: @escaping (Int) -> Void = { _ in }) throws -> SyncPlan {
         func children(_ path: String) throws -> [String] {
-            try Sys.list(path).filter { !ignored.contains($0) }.map { path.appendingPath($0) }
+            // Also not the unfinished files of an operation that still runs in the background.
+            let names = try Sys.list(path), all = Set(names)
+            return names.filter { !ignored.contains($0) && !$0.hasPrefix(Planner.partialPrefix) && !Planner.isIgnored($0, siblings: all) }.map { path.appendingPath($0) }
         }
         let toRight = try Planner.makePlan(sources: try children(left), destination: right, kind: .copy, ignored: ignored, token: token, onProgress: onProgress)
         let toLeft = try Planner.makePlan(sources: try children(right), destination: left, kind: .copy, ignored: ignored, token: token, onProgress: onProgress)

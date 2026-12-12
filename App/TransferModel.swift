@@ -55,6 +55,8 @@ final class TransferModel: Job {
     }
     var detail: String { progress.current }
     var fraction: Double { progress.fraction }
+    /// Unpacked files count as new, although the engine moves them into place.
+    var createdKey: String { kind == .copy || customTitle != nil ? "report.created" : "report.moved" }
     var isRunning: Bool { phase == .running }
     var isPaused = false { didSet { token.setPaused(isPaused) } }
     var issues: [Issue] { report?.issues ?? [] }
@@ -62,7 +64,7 @@ final class TransferModel: Job {
         guard let report else { return failure }
         let loc = Localizer.shared
         return loc(report.cancelled ? "job.cancelled" : report.issues.isEmpty ? "report.done" : "report.issues")
-            + " · " + loc(kind == .copy ? "report.created" : "report.moved", report.created) + " · " + loc("report.replaced", report.replaced)
+            + " · " + loc(createdKey, report.created) + " · " + loc("report.replaced", report.replaced)
     }
 
     /// - Parameter completed: false when given up or failed.

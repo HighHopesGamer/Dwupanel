@@ -15,9 +15,10 @@ protocol Job: AnyObject, Observable {
 }
 
 struct JobResult: Sendable {
-    var text: String
+    var text = ""
+    /// Text keys with numbers, such as ("report.created", 5).
+    var counts: [(key: String, value: Int)] = []
     var issues: [Issue] = []
-    var path: String?
 }
 
 /// Packing, extracting, checksums, splitting and similar work.
@@ -67,7 +68,7 @@ final class Work: Job {
             if completion?(result) == true { return }
             switch result {
             case .success(let value):
-                outcome = value.text
+                outcome = ([value.text].filter { !$0.isEmpty } + value.counts.map { Localizer.shared($0.key, $0.value) }).joined(separator: " · ")
                 issues = value.issues
             case .failure(is CancellationError): outcome = Localizer.shared("job.cancelled")
             case .failure(let error):

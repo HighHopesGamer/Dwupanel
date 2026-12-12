@@ -121,7 +121,7 @@ struct JobsBar: View {
                 HStack(spacing: 10) {
                     Button(job.title) { app.open(job) }.buttonStyle(.plain).fontWeight(.medium).lineLimit(1).help(loc("job.open"))
                     if job.isRunning {
-                        ProgressView(value: job.fraction).frame(maxWidth: 220)
+                        ProgressBar(fraction: job.fraction).frame(maxWidth: 220)
                         Text(job.fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                         Text(job.detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer()

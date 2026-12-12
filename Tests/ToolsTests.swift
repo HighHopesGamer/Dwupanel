@@ -55,6 +55,18 @@ import Testing
         #expect(!paths.contains { $0.hasPrefix("__MACOSX") })
     }
 
+    @Test func finderCompanionsAreDropped() throws {
+        let s = try tree()
+        _ = "x".withCString { setxattr(s.src.appendingPath("2026/pusty.txt"), "com.example.a", $0, 1, 0, 0) }
+        let file = s.dst.appendingPath("a.zip"), out = s.dst.appendingPath("out")
+        #expect(try run("/usr/bin/ditto", ["-ck", "--rsrc", "--keepParent", s.src.appendingPath("2026"), file]) == 0)
+        try Sys.makeDirectory(out)
+        _ = try Archive.extract(file, to: out)
+        #expect(!(try Archive.list(file).contains { $0.path.fileName.hasPrefix("._") }))
+        #expect(!(try Sys.list(out.appendingPath("2026")).contains { $0.hasPrefix("._") }))
+        #expect(s.exists(out, "2026/pusty.txt"))
+    }
+
     @Test func password() throws {
         let s = try tree()
         let file = s.dst.appendingPath("tajne.zip")
@@ -167,6 +179,14 @@ import Testing
         #expect(s.read(left, "Luty/starsze.jpg") == "nowsza na dysku")
         #expect(s.read(right, "Styczeń/zmienione.jpg") == "po edycji")
         #expect(try SyncPlan.make(left: left, right: right).rows.isEmpty)
+    }
+
+    @Test func unfinishedFilesAreNotSynchronised() throws {
+        let s = try Sandbox()
+        try s.write(s.src, Planner.partialPrefix + "1234.part", "w trakcie")
+        try s.write(s.src, Planner.partialPrefix + "abcd/plik", "w trakcie")
+        try s.write(s.src, "gotowe", "x")
+        #expect(try SyncPlan.make(left: s.src, right: s.dst).rows.map(\.name) == ["gotowe"])
     }
 
     @Test func onlyChosenRows() throws {
