@@ -23,11 +23,20 @@ struct FileInfo: Equatable, Sendable {
 
 struct PosixError: Error, Equatable { let code: Int32 }
 
+/// Shared between the interface and a running operation. Asking it while paused waits until resumed.
 final class CancelToken: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    var isCancelled: Bool { lock.withLock { value } }
-    func cancel() { lock.withLock { value = true } }
+    private let state = NSCondition()
+    private var cancelled = false
+    private var paused = false
+
+    var isCancelled: Bool {
+        state.lock()
+        defer { state.unlock() }
+        while paused && !cancelled { state.wait() }
+        return cancelled
+    }
+    func cancel() { state.withLock { cancelled = true; state.broadcast() } }
+    func setPaused(_ value: Bool) { state.withLock { paused = value; state.broadcast() } }
     func check() throws { if isCancelled { throw CancellationError() } }
 }
 
@@ -145,8 +154,23 @@ enum Sys {
         var flags = UInt32(COPYFILE_CLONE)
         if recursive { flags |= UInt32(COPYFILE_RECURSIVE) }
         errno = 0
-        let rc = copyfile(from, to, state, copyfile_flags_t(flags))
-        let code = errno
+        var rc = copyfile(from, to, state, copyfile_flags_t(flags))
+        var code = errno
+        if rc != 0, !recursive, !token.isCancelled, [ENOTSUP, EPERM, EACCES, EINVAL, ENOATTR].contains(code),
+           try info(from)?.kind == .file, access(from, R_OK) == 0 {
+            // Some network drives refuse permissions or extended attributes. The content and its date still matter most.
+            unlink(to)
+            context.reported = 0
+            errno = 0
+            rc = copyfile(from, to, state, copyfile_flags_t(UInt32(COPYFILE_DATA) | UInt32(COPYFILE_EXCL) | UInt32(COPYFILE_NOFOLLOW)))
+            code = errno
+            var st = stat()
+            if rc == 0, lstat(from, &st) == 0 {
+                let times = [timeval(tv_sec: st.st_atimespec.tv_sec, tv_usec: 0),
+                             timeval(tv_sec: st.st_mtimespec.tv_sec, tv_usec: Int32(st.st_mtimespec.tv_nsec / 1000))]
+                if lutimes(to, times) != 0 { rc = -1; code = errno }
+            }
+        }
         withExtendedLifetime(context) {}
         if token.isCancelled { throw CancellationError() }
         if rc != 0 { throw PosixError(code: code == 0 ? EIO : code) }

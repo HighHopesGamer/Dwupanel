@@ -59,6 +59,7 @@ struct Issue: Identifiable, Equatable, Sendable {
         case system(Int32)
         case sourceChanged, targetChanged, targetAppeared, verificationFailed
         case trashFailed, bundleNeedsTrash, specialFile, oldVersionKeptAside, sourceKept
+        case unsafeName, damaged, checksumMismatch
     }
     let id = UUID()
     let path: String
@@ -120,12 +121,14 @@ struct Planner {
 
     private var plan: TransferPlan
     private var targetDevice: Int32 = 0
+    private var ignored: Set<String> = []
 
-    static func makePlan(sources: [String], destination: String, kind: TransferKind,
+    static func makePlan(sources: [String], destination: String, kind: TransferKind, ignored: Set<String> = [],
                          token: CancelToken = CancelToken(),
                          onProgress: @escaping (Int) -> Void = { _ in }) throws -> TransferPlan {
         var planner = Planner(kind: kind, token: token, plan: TransferPlan(kind: kind, destination: destination))
         planner.onProgress = onProgress
+        planner.ignored = ignored
         return try planner.run(sources)
     }
 
@@ -231,7 +234,7 @@ struct Planner {
         }
         plan.folders.append(PlanFolder(source: source, target: target, existed: targetInfo != nil))
         let all = Set(names)
-        for child in names where !Self.isIgnored(child, siblings: all) {
+        for child in names where !Self.isIgnored(child, siblings: all) && !ignored.contains(child) {
             try visit(source: source.appendingPath(child), target: target.appendingPath(child),
                       name: name.appendingPath(child), targetMayExist: targetInfo != nil)
         }

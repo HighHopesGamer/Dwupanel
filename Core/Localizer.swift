@@ -83,6 +83,9 @@ final class Localizer {
         case .specialFile: self("issue.special")
         case .oldVersionKeptAside: self("issue.keptAside")
         case .sourceKept: self("issue.sourceKept")
+        case .unsafeName: self("issue.unsafeName")
+        case .damaged: self("issue.damaged")
+        case .checksumMismatch: self("issue.checksum")
         }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 struct TransferOptions: Sendable {
     var policy: ConflictPolicy = .onlyNewer
-    /// Put replaced versions in the Trash instead of discarding them.
+    /// Keep replaced versions: in the Trash or, on drives without one, in a folder next to the copied items.
     var keepReplacedInTrash = true
     /// Re-read and compare every copied file.
     var verify = false
@@ -32,6 +32,9 @@ struct TransferReport: Sendable {
 /// 3. Items that exist only at the destination are never touched.
 /// 4. When moving between volumes, the original is removed only after a byte-for-byte comparison.
 struct TransferEngine {
+    /// Where replaced versions go on drives without a Trash, such as network ones.
+    static let archiveFolder = "Komandor – poprzednie wersje"
+
     private struct Failure: Error { let reason: Issue.Reason; var path: String? = nil }
 
     let plan: TransferPlan
@@ -41,6 +44,13 @@ struct TransferEngine {
 
     private var report = TransferReport()
     private var progress = TransferProgress()
+    /// One dated subfolder per operation.
+    private let stamp: String = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return f.string(from: .now)
+    }()
 
     static func run(_ plan: TransferPlan, options: TransferOptions, token: CancelToken = CancelToken(),
                     onProgress: @escaping (TransferProgress) -> Void = { _ in }) -> TransferReport {
@@ -151,7 +161,7 @@ struct TransferEngine {
         if plan.kind == .move { try removeOriginal(item) }
     }
 
-    private var keepsOld: Bool { options.keepReplacedInTrash && plan.targetHasTrash }
+    private var keepsOld: Bool { options.keepReplacedInTrash }
 
     private mutating func copyInPlace(_ item: PlanItem, to target: String, replacing: Bool) throws {
         // A private folder lets the temporary file carry its real name, so the old version
@@ -232,7 +242,7 @@ struct TransferEngine {
         }
         if try Sys.swap(new, target) {
             // `new` now holds the previous version.
-            do { try trash(new) } catch {
+            do { try putAside(new, replacedAt: target) } catch {
                 guard (try? Sys.swap(new, target)) == true else {
                     throw Failure(reason: .oldVersionKeptAside, path: new)
                 }
@@ -252,7 +262,7 @@ struct TransferEngine {
             }
             throw error
         }
-        do { try trash(old) } catch {
+        do { try putAside(old, replacedAt: target) } catch {
             do {
                 try Sys.renameExclusive(target, new)
                 try Sys.renameExclusive(old, target)
@@ -261,8 +271,16 @@ struct TransferEngine {
         }
     }
 
-    private func trash(_ path: String) throws {
-        try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+    private func putAside(_ path: String, replacedAt target: String) throws {
+        if plan.targetHasTrash {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            return
+        }
+        let root = plan.destination.hasSuffix("/") ? plan.destination : plan.destination + "/"
+        let relative = target.hasPrefix(root) ? String(target.dropFirst(root.count)) : target.fileName
+        let kept = plan.destination.appendingPath(Self.archiveFolder).appendingPath(stamp).appendingPath(relative)
+        try FileManager.default.createDirectory(atPath: kept.parentPath, withIntermediateDirectories: true)
+        try Sys.renameExclusive(path, try Sys.info(kept) == nil ? kept : freeName(for: kept))
     }
 
     private func freeName(for path: String) throws -> String {
