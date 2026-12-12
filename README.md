@@ -43,3 +43,7 @@ Nie ma: klienta FTP, wtyczek, kodowania UUE/MIME i zmieniania plików wewnątrz 
 - `Core/` – plan i silnik kopiowania, archiwa, narzędzia, języki; `App/` – interfejs; `Tests/` – testy (tworzą małe obrazy dysków exFAT, FAT32, HFS+, APFS).
 - `tools/test.sh` – budowanie i testy, `tools/rundemo.sh` – uruchomienie na przykładowych folderach.
 - Teksty zmieniaj w `tools/make_strings.py`, a kolory i ikonę w `tools/make_assets.swift`, po czym uruchom te skrypty.
+
+## Licencja
+
+[MIT](LICENSE)
