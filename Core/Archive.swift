@@ -276,10 +276,6 @@ enum Archive {
                 issues.append(Issue(path: name, reason: .damaged))
             }
         }
-        for path in companions where (try? Sys.info(path.parentPath.appendingPath(String(path.fileName.dropFirst(2))))) != .some(nil) {
-            // Removed only when it really is such a companion file (AppleDouble, 0x00051607).
-            if let file = FileHandle(forReadingAtPath: path), let start = try? file.read(upToCount: 4), start == Data([0, 5, 22, 7]) { unlink(path) }
-        }
         for link in links {
             // Only links that stay inside the extracted folder.
             var depth = link.depth, safe = !link.target.isEmpty && !link.target.hasPrefix("/")
@@ -289,6 +285,10 @@ enum Archive {
             }
             if !safe { issues.append(Issue(path: link.link, reason: .unsafeName)) }
             else if symlink(link.target, link.link) != 0 { issues.append(Issue(path: link.link, reason: .system(errno))) }
+        }
+        for path in companions where (try? Sys.info(path.parentPath.appendingPath(String(path.fileName.dropFirst(2))))) != .some(nil) {
+            // Removed only when it really is such a companion file (AppleDouble, 0x00051607).
+            if let file = FileHandle(forReadingAtPath: path), let start = try? file.read(upToCount: 4), start == Data([0, 5, 22, 7]) { unlink(path) }
         }
         for (target, date) in folderDates.reversed() {
             let fd = open(target, O_RDONLY)
