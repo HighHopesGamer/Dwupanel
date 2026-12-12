@@ -285,7 +285,14 @@ final class FileTableView: NSTableView {
 
     func togglePreview() {
         guard let ql = QLPreviewPanel.shared() else { return }
-        if ql.isVisible { ql.orderOut(nil) } else if coordinator?.panel.selectedEntries.isEmpty == false { ql.makeKeyAndOrderFront(nil) }
+        if ql.isVisible { return ql.orderOut(nil) }
+        guard coordinator?.panel.selectedEntries.isEmpty == false else { return NSSound.beep() }
+        window?.makeFirstResponder(self)
+        ql.updateController()
+        ql.makeKeyAndOrderFront(nil)
+        // Quick Look finds its source through the key window; if that was not ours yet, connect it here.
+        if ql.dataSource == nil { beginPreviewPanelControl(ql) }
+        ql.reloadData()
     }
 
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
