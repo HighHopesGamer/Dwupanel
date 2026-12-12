@@ -2,20 +2,20 @@ import AppKit
 import SwiftUI
 
 @main
-struct KomandorApp: App {
+struct DwupanelApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     private let app = AppModel.shared
     private let loc = Localizer.shared
 
     var body: some Scene {
-        Window("Komandor", id: "main") {
+        Window("Dwupanel", id: "main") {
             MainView(app: app)
                 .frame(minWidth: 860, minHeight: 460)
         }
         .defaultSize(width: 1180, height: 720)
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) { ActionItems(actions: [.newTab, .closeTab, .nextTab], app: app) }
             CommandGroup(replacing: .help) {
                 Button(loc("cmd.help")) { app.perform(.help) }
             }
@@ -26,7 +26,20 @@ struct KomandorApp: App {
                         .disabled(app.sheet != nil)
                 }
             }
+            CommandMenu(loc("menu.marking")) { ActionItems(actions: Action.marking, app: app) }
+            CommandMenu(loc("menu.tools")) {
+                ForEach(Action.files.indices, id: \.self) { group in
+                    if group > 0 { Divider() }
+                    ActionItems(actions: Action.files[group], app: app)
+                }
+            }
+            CommandGroup(before: .toolbar) {
+                ActionItems(actions: Action.view[0], app: app)
+                Divider()
+            }
             CommandMenu(loc("menu.go")) {
+                ActionItems(actions: Action.places, app: app)
+                Divider()
                 Group {
                     Button(loc("nav.back")) { app.active.goBack() }.keyboardShortcut("[")
                     Button(loc("nav.forward")) { app.active.goForward() }.keyboardShortcut("]")
@@ -37,11 +50,11 @@ struct KomandorApp: App {
                         app.sheet = .prompt(Prompt(purpose: .goTo, initial: app.active.path))
                     }.keyboardShortcut("l")
                     Divider()
-                    Button(loc("nav.sameFolder")) { app.other.go(to: app.active.path) }.keyboardShortcut("=")
+                    Button(loc("nav.sameFolder")) { app.other.go(to: app.active.path) }.keyboardShortcut("o", modifiers: [.command, .shift])
                     Button(loc("nav.swap")) {
-                        let (l, r) = (app.left.path, app.right.path)
-                        app.left.go(to: r)
-                        app.right.go(to: l)
+                        let (l, r) = (app.left.place, app.right.place)
+                        app.left.show(r)
+                        app.right.show(l)
                     }.keyboardShortcut("u")
                 }
                 .disabled(app.sheet != nil)
@@ -50,12 +63,39 @@ struct KomandorApp: App {
     }
 }
 
+/// Menu entries show their shortcut; pressing it is handled by `Keys`, also where a menu cannot (F keys with fn).
+private struct ActionItems: View {
+    let actions: [Action]
+    let app: AppModel
+    var body: some View {
+        ForEach(actions) { action in
+            Button(Localizer.shared(action.titleKey)) { app.perform(action) }
+                .keyboardShortcut(action.shortcut?.swiftUI)
+                .disabled(app.sheet != nil || !app.isEnabled(action))
+        }
+    }
+}
+
+private extension Action.Shortcut {
+    var swiftUI: KeyboardShortcut {
+        let key: KeyEquivalent = switch key {
+        case .f(let n): KeyEquivalent(Character(UnicodeScalar(UInt32(NSF1FunctionKey + n - 1))!))
+        case .char(let c): KeyEquivalent(c)
+        case .enter: .return
+        case .tab: .tab
+        }
+        var m: EventModifiers = []
+        if modifiers.contains(.command) { m.insert(.command) }
+        if modifiers.contains(.option) { m.insert(.option) }
+        if modifiers.contains(.shift) { m.insert(.shift) }
+        if modifiers.contains(.control) { m.insert(.control) }
+        return KeyboardShortcut(key, modifiers: m)
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var monitor: Any?
-    private static let functionKeys: [UInt16: Int] = [122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9, 109: 10, 103: 11, 111: 12]
-    private static let digitKeys: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9, 29: 10, 15: 12]
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         let app = AppModel.shared
         NSApp.appearance = app.appearance.nsAppearance
@@ -63,18 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // F1–F12, and ⌘1–⌘0 for keyboards where the top row controls brightness and sound.
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             nonisolated(unsafe) let event = event
-            let isHandled = MainActor.assumeIsolated {
-                guard app.sheet == nil, event.window?.attachedSheet == nil else { return false }
-                let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-                let number: Int? = if flags.isEmpty || flags == .shift { Self.functionKeys[event.keyCode] }
-                    else if flags == .command { Self.digitKeys[event.keyCode] }
-                    // macOS keeps F11 for showing the desktop, so the last two have Finder-style shortcuts.
-                    else if flags == [.command, .shift], event.keyCode == 47 { Command.hidden.rawValue }
-                    else { nil }
-                guard let command = number.flatMap(Command.init(rawValue:)) else { return false }
-                app.perform(command, shift: flags == .shift)
-                return true
-            }
+            let isHandled = MainActor.assumeIsolated { Keys.handle(event, app) }
             return isHandled ? nil : event
         }
     }
@@ -82,7 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard case .transfer(let model) = AppModel.shared.sheet, model.phase == .running else { return .terminateNow }
+        let jobs = AppModel.shared.runningJobs
+        guard !jobs.isEmpty else { return .terminateNow }
         let loc = Localizer.shared
         let alert = NSAlert()
         alert.messageText = loc("quit.title")
@@ -91,9 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: loc("quit.leave"))
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         // Let the engine clean up its unfinished file first.
-        model.cancel()
+        jobs.forEach { $0.cancel() }
         Task {
-            while model.phase == .running { try? await Task.sleep(for: .milliseconds(50)) }
+            while !AppModel.shared.runningJobs.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

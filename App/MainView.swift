@@ -12,6 +12,7 @@ struct MainView: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 4)
+            if !app.jobs.isEmpty { JobsBar(app: app) }
             FunctionBar(app: app)
         }
         .background(Color("Backdrop"))
@@ -24,9 +25,19 @@ struct MainView: View {
             switch sheet {
             case .help: HelpSheet(close: app.closeSheet)
             case .search(let root): SearchSheet(root: root, app: app)
+            case .connect: ConnectSheet(app: app)
+            case .work(let work): WorkSheet(work: work, app: app)
+            case .pack(let paths): PackSheet(sources: paths, app: app)
+            case .split(let path): SplitSheet(path: path, app: app)
+            case .checksums(let paths): ChecksumSheet(sources: paths, app: app)
+            case .multiRename(let entries): MultiRenameSheet(entries: entries, app: app)
+            case .properties(let entries): PropertiesSheet(entries: entries, app: app)
+            case .sync(let left, let right): SyncSheet(left: left, right: right, app: app)
+            case .comparison(let a, let b): ComparisonSheet(left: a, right: b, close: app.closeSheet)
+            case .hex(let path): HexSheet(path: path, close: app.closeSheet)
             case .prompt(let prompt): PromptSheet(prompt: prompt, app: app)
             case .delete(let deletion): DeleteSheet(deletion: deletion, app: app)
-            case .transfer(let model): TransferSheet(model: model, close: app.closeSheet)
+            case .transfer(let model): TransferSheet(model: model, app: app)
             case .message(let title, let issues): MessageSheet(title: title, issues: issues, close: app.closeSheet)
             }
         }
@@ -42,9 +53,16 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PathBar(panel: panel, isActive: isActive) { app.focus(panel.side) }
+            DriveBar(panel: panel, app: app)
+            if panel.tabs.count > 1 { TabsBar(panel: panel) { app.focus(panel.side) } }
+            PathBar(panel: panel, app: app, isActive: isActive) { app.focus(panel.side) }
             FileTable(panel: panel, app: app)
-                .overlay { if let error = panel.error { PanelError(text: error) } }
+                .overlay {
+                    if let error = panel.error { PanelError(text: error, panel: panel, app: app) }
+                    else if panel.isLoading { ProgressView().controlSize(.small) }
+                }
+                .overlay { if app.isQuickView, !isActive { QuickView(source: app.active).background(Color("Panel")) } }
+            if panel.isFiltering { FilterBar(panel: panel) { app.focus(panel.side) } }
             StatusBar(panel: panel, isBusy: isActive && app.isComparing)
         }
         .background(Color("Panel"))
@@ -59,25 +77,49 @@ struct PanelView: View {
 
 private struct PanelError: View {
     let text: String
+    let panel: PanelModel
+    let app: AppModel
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding()
+        VStack(spacing: 10) {
+            Label(text, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if panel.isArchive { Button(Localizer.shared("archive.enterPassword")) { app.focus(panel.side); app.unlock(panel) } }
+        }
+        .padding()
     }
 }
 
 private struct PathBar: View {
     let panel: PanelModel
+    let app: AppModel
     let isActive: Bool
     let activate: () -> Void
     private let loc = Localizer.shared
 
-    private var crumbs: [(path: String, name: String)] {
-        var result: [(String, String)] = []
+    private struct Crumb: Identifiable {
+        let id: String
+        let name: String
+        let place: Place
+    }
+
+    private var crumbs: [Crumb] {
+        var result: [Crumb] = []
+        switch panel.place {
+        case .archive(let file, let inner):
+            var path = inner
+            while !path.isEmpty {
+                result.insert(Crumb(id: file + "//" + path, name: path.fileName, place: .archive(file: file, inner: path)), at: 0)
+                path = path.parentPath
+            }
+            result.insert(Crumb(id: file, name: file.fileName, place: .archive(file: file, inner: "")), at: 0)
+        case .flat: result = [Crumb(id: "flat", name: loc("act.flatView"), place: panel.place)]
+        case .results(let title, _, _): result = [Crumb(id: "results", name: title, place: panel.place)]
+        case .folder: break
+        }
         var path = panel.path
         while path != "/", !path.isEmpty {
-            result.insert((path, path.fileName), at: 0)
+            result.insert(Crumb(id: path, name: path.fileName, place: .folder(path)), at: 0)
             path = path.parentPath
         }
         return result
@@ -85,20 +127,27 @@ private struct PathBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            PlacesMenu(panel: panel, activate: activate)
+            Button(loc("act.favorites"), systemImage: app.favorites.contains(panel.path) ? "star.fill" : "star") {
+                activate()
+                PlacesMenu.popUp(favoritesOnly: true, side: panel.side, app: app)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(loc("act.favorites") + " (⌃D)")
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     let crumbs = crumbs
-                    ForEach(crumbs, id: \.path) { crumb in
+                    ForEach(crumbs) { crumb in
+                        let isLast = crumb.id == crumbs.last?.id
                         HStack(spacing: 2) {
                             Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary)
                             Button(crumb.name) {
                                 activate()
-                                panel.go(to: crumb.path)
+                                panel.show(crumb.place)
                             }
                             .buttonStyle(.plain)
-                            .fontWeight(crumb.path == panel.path ? .semibold : .regular)
-                            .foregroundStyle(crumb.path == panel.path ? .primary : .secondary)
+                            .fontWeight(isLast ? .semibold : .regular)
+                            .foregroundStyle(isLast ? .primary : .secondary)
                         }
                     }
                 }
@@ -113,56 +162,13 @@ private struct PathBar: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .disabled(panel.path == "/")
+            .disabled(panel.place == .folder("/"))
             .help(loc("nav.up"))
         }
         .lineLimit(1)
         .padding(.horizontal, 10)
-        .frame(height: 34)
+        .frame(height: 32)
         .background(isActive ? Color("Selection").opacity(0.55) : .clear)
-    }
-}
-
-private struct PlacesMenu: View {
-    let panel: PanelModel
-    let activate: () -> Void
-    private let loc = Localizer.shared
-
-    var body: some View {
-        Menu {
-            let home = NSHomeDirectory()
-            place(loc("nav.home"), "house", home)
-            place(loc("place.desktop"), "menubar.dock.rectangle", home + "/Desktop")
-            place(loc("place.documents"), "doc", home + "/Documents")
-            place(loc("place.downloads"), "arrow.down.circle", home + "/Downloads")
-            place(loc("place.pictures"), "photo", home + "/Pictures")
-            let cloud = home + "/Library/Mobile Documents/com~apple~CloudDocs"
-            if PanelModel.isFolder(cloud) { place("iCloud Drive", "icloud", cloud) }
-            Divider()
-            ForEach(Self.volumes, id: \.path) { volume in
-                place(volume.name, volume.path == "/" ? "internaldrive" : "externaldrive", volume.path)
-            }
-        } label: {
-            Image(systemName: "externaldrive").accessibilityLabel(loc("place.help"))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(loc("place.help"))
-    }
-
-    private func place(_ title: String, _ symbol: String, _ path: String) -> some View {
-        Button(title, systemImage: symbol) {
-            activate()
-            panel.go(to: path)
-        }
-    }
-
-    private static var volumes: [(path: String, name: String)] {
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeLocalizedNameKey], options: .skipHiddenVolumes) ?? []
-        return urls.map { url in
-            let name = (try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
-            return (url.path(percentEncoded: false).trimmedSlash, name ?? url.lastPathComponent)
-        }
     }
 }
 
@@ -180,7 +186,7 @@ private struct StatusBar: View {
                 Image(systemName: "checkmark.circle")
                 Text(note)
             } else {
-                let selected = panel.selectedEntries
+                let selected = panel.marks.isEmpty ? [] : panel.selectedEntries
                 if selected.isEmpty {
                     Text(loc("status.items", panel.entries.lazy.filter { !$0.isParent }.count))
                 } else {
@@ -271,6 +277,8 @@ private struct SettingsView: View {
                 Text(verbatim: "Deutsch").tag(AppLanguage.de)
             }
             Toggle(loc("settings.hidden"), isOn: $app.showHidden)
+            Toggle(loc("act.thumbnails"), isOn: $app.showsThumbnails)
+            Toggle(loc("settings.spaceMoves"), isOn: $app.spaceMovesDown)
         }
         .padding(16)
         .frame(width: 440)

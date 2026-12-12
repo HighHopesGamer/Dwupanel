@@ -3,19 +3,14 @@ import SwiftUI
 struct TransferSheet: View {
     @Bindable var model: TransferModel
     @State private var showsList = false
-    let close: () -> Void
+    let app: AppModel
     private let loc = Localizer.shared
-
-    private var title: String {
-        let name = model.sources.first?.fileName ?? ""
-        let verb = model.kind == .copy ? "copy" : "move"
-        return model.sources.count == 1 ? loc("\(verb).one", name) : loc("\(verb).many", model.sources.count)
-    }
+    private func close() { app.closeSheet() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                Text(model.title).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                 Label(model.destination, systemImage: "arrow.right")
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
@@ -60,6 +55,8 @@ struct TransferSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!model.canStart)
             case .running:
+                Button(loc("button.background")) { app.sendToBackground(model) }
+                Button(loc(model.isPaused ? "button.resume" : "button.pause")) { model.isPaused.toggle() }.disabled(model.isStopping)
                 Button(loc("button.stop")) { model.cancel() }.keyboardShortcut(.cancelAction).disabled(model.isStopping)
             case .finished, .failed:
                 Button(loc("button.close")) { close() }.keyboardShortcut(.defaultAction)
@@ -118,9 +115,9 @@ private struct TransferChoices: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if model.hasConflicts {
-                    if model.plan?.targetHasTrash == true {
-                        Toggle(loc("option.trash"), isOn: $model.keepReplaced)
-                    } else {
+                    let hasTrash = model.plan?.targetHasTrash == true
+                    Toggle(loc(hasTrash ? "option.trash" : "option.keepInFolder", TransferEngine.archiveFolder), isOn: $model.keepReplaced)
+                    if !hasTrash, !model.keepReplaced {
                         Label(loc("option.noTrash"), systemImage: "exclamationmark.triangle").font(.callout)
                     }
                 }
@@ -286,6 +283,15 @@ private struct ReportView: View {
             }
             if !report.issues.isEmpty { IssueList(issues: report.issues) }
         }
+    }
+}
+
+struct JobControls: View {
+    let job: any Job
+    private let loc = Localizer.shared
+    var body: some View {
+        Button(loc(job.isPaused ? "button.resume" : "button.pause"), systemImage: job.isPaused ? "play.fill" : "pause.fill") { job.isPaused.toggle() }
+        Button(loc("button.stop"), systemImage: "stop.fill") { job.cancel() }
     }
 }
 

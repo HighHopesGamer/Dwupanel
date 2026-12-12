@@ -3,7 +3,7 @@ import Observation
 
 /// State of one copy or move: comparing → choosing → running → report.
 @MainActor @Observable
-final class TransferModel {
+final class TransferModel: Job {
     enum Phase { case planning, ready, running, finished, failed }
 
     let sources: [String]
@@ -31,11 +31,44 @@ final class TransferModel {
     }
 
     @ObservationIgnored private var token = CancelToken()
+    private let customTitle: String?
+    /// Runs once when nothing more will happen: finished, failed or given up.
+    @ObservationIgnored private var onEnd: ((Bool) -> Void)?
+    @ObservationIgnored private let startsWhenSafe: Bool
 
-    init(sources: [String], destination: String, kind: TransferKind) {
+    /// - Parameter startsWhenSafe: skip the question when there is nothing to decide.
+    init(sources: [String], destination: String, kind: TransferKind, title: String? = nil, startsWhenSafe: Bool = false, onEnd: ((Bool) -> Void)? = nil) {
         self.sources = sources
         self.destination = destination
         self.kind = kind
+        self.startsWhenSafe = startsWhenSafe
+        self.onEnd = onEnd
+        customTitle = title
+    }
+
+    // MARK: Job
+
+    var title: String {
+        if let customTitle { return customTitle }
+        let loc = Localizer.shared, verb = kind == .copy ? "copy" : "move"
+        return sources.count == 1 ? loc("\(verb).one", sources[0].fileName) : loc("\(verb).many", sources.count)
+    }
+    var detail: String { progress.current }
+    var fraction: Double { progress.fraction }
+    var isRunning: Bool { phase == .running }
+    var isPaused = false { didSet { token.setPaused(isPaused) } }
+    var issues: [Issue] { report?.issues ?? [] }
+    var outcome: String {
+        guard let report else { return failure }
+        let loc = Localizer.shared
+        return loc(report.cancelled ? "job.cancelled" : report.issues.isEmpty ? "report.done" : "report.issues")
+            + " · " + loc(kind == .copy ? "report.created" : "report.moved", report.created) + " · " + loc("report.replaced", report.replaced)
+    }
+
+    /// - Parameter completed: false when given up or failed.
+    private func end(_ completed: Bool = false) {
+        onEnd?(completed)
+        onEnd = nil
     }
 
     var summary: TransferPlan.Summary { summaries[policy] ?? .init() }
@@ -60,10 +93,12 @@ final class TransferModel {
             case .success(let value):
                 (plan, counts, summaries, blocked) = value
                 phase = .ready
-            case .failure(is CancellationError): break
+                if startsWhenSafe, !hasConflicts, value.0.issues.isEmpty { start() }
+            case .failure(is CancellationError): end()
             case .failure(let error):
                 failure = Self.text(error)
                 phase = .failed
+                end()
             }
         }
     }
@@ -87,6 +122,7 @@ final class TransferModel {
             ProcessInfo.processInfo.endActivity(activity)
             report = result
             phase = .finished
+            end(report?.cancelled == false && report?.issues.isEmpty == true)
             AppModel.shared.refreshBoth()
         }
     }
@@ -94,6 +130,7 @@ final class TransferModel {
     func cancel() {
         token.cancel()
         isStopping = true
+        if phase == .ready { end() }
     }
 
     static func text(_ error: Error) -> String {
@@ -103,6 +140,8 @@ final class TransferModel {
         case PlanError.sameFolder: loc("plan.sameFolder")
         case PlanError.destinationNotFolder: loc("plan.noDestination")
         case let posix as PosixError: loc.text(.system(posix.code))
+        case ArchiveError.passwordNeeded: loc("archive.password")
+        case ArchiveError.unreadable(let text): loc("archive.unreadable", text)
         default: error.localizedDescription
         }
     }

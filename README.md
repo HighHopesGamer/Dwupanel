@@ -1,4 +1,4 @@
-# Komandor
+# Dwupanel
 
 Dwupanelowy menedżer plików na macOS, w duchu Total Commandera. Swift, SwiftUI + AppKit, bez zależności, macOS 15+.
 
@@ -18,7 +18,7 @@ Tab zmienia panel, Enter otwiera, Backspace idzie wyżej, spacja pokazuje podgl�
 1. Folder zawsze jest scalany. Pliki obecne tylko w miejscu docelowym nigdy nie są ruszane.
 2. Najpierw powstaje plan (tylko odczyt), potem wybór: tylko nowsze, tylko brakujące, obie wersje, zastąp wszystkie.
 3. „Nowszy” znaczy: data modyfikacji późniejsza o ponad 2 s (taką dokładność ma exFAT). Pliki o tej samej dacie i innym rozmiarze są pomijane i pokazywane w planie.
-4. Nowy plik powstaje pod nazwą tymczasową (`.komandor-…`) i dopiero kompletny zajmuje miejsce starego.
+4. Nowy plik powstaje pod nazwą tymczasową (`.dwupanel-…`) i dopiero kompletny zajmuje miejsce starego.
 5. Zastąpione wersje trafiają do Kosza (można to wyłączyć).
 6. Plik docelowy zmieniony po zrobieniu planu nie jest zastępowany.
 7. Przy przenoszeniu na inny dysk oryginał znika dopiero po porównaniu zawartości bajt po bajcie.

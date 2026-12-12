@@ -33,7 +33,7 @@ struct TransferReport: Sendable {
 /// 4. When moving between volumes, the original is removed only after a byte-for-byte comparison.
 struct TransferEngine {
     /// Where replaced versions go on drives without a Trash, such as network ones.
-    static let archiveFolder = "Komandor – poprzednie wersje"
+    static let archiveFolder = "Dwupanel – poprzednie wersje"
 
     private struct Failure: Error { let reason: Issue.Reason; var path: String? = nil }
 

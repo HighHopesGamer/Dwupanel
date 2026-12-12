@@ -113,7 +113,7 @@ enum PlanError: Error, Equatable {
 struct Planner {
     /// FAT and exFAT store dates with a two-second precision.
     static let dateTolerance: TimeInterval = 2
-    static let partialPrefix = ".komandor-"
+    static let partialPrefix = ".dwupanel-"
 
     let kind: TransferKind
     let token: CancelToken

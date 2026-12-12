@@ -8,22 +8,25 @@ struct PromptSheet: View {
     @FocusState private var isFocused: Bool
     private let loc = Localizer.shared
 
-    private var title: String {
-        switch prompt.purpose {
-        case .rename: loc("cmd.rename")
-        case .newFolder: loc("cmd.newFolder")
-        case .goTo: loc("nav.goto")
-        }
-    }
+    @State private var includesFolders = true
+    private var title: String { loc(prompt.key) }
+    private var isPassword: Bool { if case .password = prompt.purpose { true } else { false } }
+    private var isMask: Bool { if case .mark = prompt.purpose { true } else { false } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.title3.weight(.semibold))
-            TextField(title, text: $text)
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .focused($isFocused)
-                .onSubmit(submit)
+            Group {
+                if isPassword { SecureField(title, text: $text) } else { TextField(title, text: $text) }
+            }
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+            .onSubmit(submit)
+            if isMask {
+                Text(loc("mask.info")).font(.callout).foregroundStyle(.secondary)
+                Toggle(loc("mask.folders"), isOn: $includesFolders)
+            }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
                 Spacer()
@@ -37,15 +40,20 @@ struct PromptSheet: View {
             text = prompt.initial
             isFocused = true
             // Like Finder: select the name without its extension.
-            guard case .rename(let entry) = prompt.purpose, !entry.isFolder else { return }
-            let stem = (entry.name as NSString).deletingPathExtension
+            let entry: FileEntry
+            switch prompt.purpose {
+            case .rename(let e), .duplicate(let e), .symlink(let e): entry = e
+            default: return
+            }
+            guard !entry.isFolder else { return }
+            let stem = (entry.path.fileName as NSString).deletingPathExtension
             DispatchQueue.main.async {
                 (NSApp.keyWindow?.firstResponder as? NSTextView)?.setSelectedRange(NSRange(location: 0, length: (stem as NSString).length))
             }
         }
     }
 
-    private func submit() { error = app.submit(prompt, text: text) }
+    private func submit() { error = app.submit(prompt, text: text, includesFolders: includesFolders) }
 }
 
 struct DeleteSheet: View {
@@ -98,81 +106,6 @@ struct MessageSheet: View {
     }
 }
 
-struct SearchSheet: View {
-    let root: String
-    let app: AppModel
-    private struct Hit: Identifiable, Hashable { let id: String; let relative: String }
-    @State private var query = ""
-    @State private var hits: [Hit] = []
-    @State private var chosen: String?
-    @State private var isSearching = false
-    @FocusState private var isFocused: Bool
-    private let loc = Localizer.shared
-    private nonisolated static let limit = 1000
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(loc("search.title", root == "/" ? "/" : root.fileName)).font(.title3.weight(.semibold)).lineLimit(1)
-            TextField(loc("search.prompt"), text: $query)
-                .textFieldStyle(.roundedBorder)
-                .focused($isFocused)
-                .onSubmit(show)
-            List(hits, selection: $chosen) { hit in
-                Label {
-                    Text(hit.relative).lineLimit(1).truncationMode(.middle)
-                } icon: {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: hit.id)).resizable().frame(width: 16, height: 16)
-                }
-            }
-            .listStyle(.bordered)
-            .clipShape(.rect(cornerRadius: 8))
-            .frame(height: 280)
-            HStack {
-                if isSearching { ProgressView().controlSize(.small) }
-                if !query.isEmpty { Text(loc("search.count", hits.count)).foregroundStyle(.secondary).font(.callout) }
-                Spacer()
-                Button(loc("button.cancel"), action: app.closeSheet).keyboardShortcut(.cancelAction)
-                Button(loc("search.show"), action: show).keyboardShortcut(.defaultAction).disabled(hits.isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 560)
-        .onAppear { isFocused = true }
-        .task(id: query) { await search() }
-    }
-
-    private func show() {
-        guard let path = chosen ?? hits.first?.id else { return }
-        app.closeSheet()
-        app.active.go(to: path.parentPath, select: path)
-    }
-
-    private func search() async {
-        hits = []
-        chosen = nil
-        guard !query.isEmpty else { isSearching = false; return }
-        isSearching = true
-        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-        let root = root, query = query, hidden = app.showHidden
-        let work = Task.detached(priority: .userInitiated) { () -> [Hit] in
-            var found: [Hit] = []
-            let options: FileManager.DirectoryEnumerationOptions = hidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
-            let walker = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: nil, options: options)
-            while let url = walker?.nextObject() as? URL {
-                if Task.isCancelled || found.count >= Self.limit { break }
-                guard url.lastPathComponent.localizedStandardContains(query) else { continue }
-                let path = url.path(percentEncoded: false).trimmedSlash
-                found.append(Hit(id: path, relative: String(path.dropFirst(root == "/" ? 1 : root.count + 1))))
-            }
-            return found.sorted { $0.relative.localizedStandardCompare($1.relative) == .orderedAscending }
-        }
-        let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-        guard !Task.isCancelled else { return }
-        hits = result
-        isSearching = false
-    }
-}
-
 struct HelpSheet: View {
     let close: () -> Void
     private let loc = Localizer.shared
@@ -190,6 +123,20 @@ struct HelpSheet: View {
                 }
             }
             Divider()
+            ScrollView {
+                let actions = ([Action.marking] + Action.files + Action.view + [Action.places]).flatMap { $0 }.filter { !$0.shortcutText.isEmpty }
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 4) {
+                    ForEach(actions) { action in
+                        HStack(spacing: 8) {
+                            Text(verbatim: action.shortcutText).fontWeight(.semibold).foregroundStyle(Color("AccentColor")).frame(width: 52, alignment: .leading)
+                            Text(loc(action.titleKey)).lineLimit(1)
+                        }
+                    }
+                }
+                .font(.callout)
+            }
+            .frame(height: 150)
+            Divider()
             VStack(alignment: .leading, spacing: 6) {
                 Text(loc("help.keys"))
                 Text(loc("help.fn"))
@@ -204,7 +151,7 @@ struct HelpSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 620)
+        .frame(width: 680)
         .onExitCommand(perform: close)
     }
 }

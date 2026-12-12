@@ -9,7 +9,7 @@ final class Sandbox {
     let now = Date(timeIntervalSince1970: 1_780_000_000)
 
     init(destinationRoot: String? = nil) throws {
-        root = NSTemporaryDirectory().appendingPath("komandor-\(UUID().uuidString)")
+        root = NSTemporaryDirectory().appendingPath("dwupanel-\(UUID().uuidString)")
         src = root.appendingPath("src")
         dst = (destinationRoot ?? root).appendingPath("dst-\(UUID().uuidString.prefix(6))")
         for p in [src, dst] { try FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true) }
@@ -44,7 +44,7 @@ final class Sandbox {
 
     /// No temporary files may survive an operation.
     func leftovers() -> [String] {
-        (FileManager.default.enumerator(atPath: dst)?.allObjects as? [String] ?? []).filter { $0.contains(".komandor-") }
+        (FileManager.default.enumerator(atPath: dst)?.allObjects as? [String] ?? []).filter { $0.contains(".dwupanel-") }
     }
 
     /// The scenario the app was made for.
@@ -311,7 +311,7 @@ final class DiskImage {
     private let file: String
 
     init(format: String, megabytes: Int) throws {
-        let base = NSTemporaryDirectory().appendingPath("komandor-dmg-\(UUID().uuidString)")
+        let base = NSTemporaryDirectory().appendingPath("dwupanel-dmg-\(UUID().uuidString)")
         file = base + ".dmg"
         mount = base + "-mnt"
         try Self.hdiutil(["create", "-size", "\(megabytes)m", "-fs", format, "-volname", "KOMTEST", file])

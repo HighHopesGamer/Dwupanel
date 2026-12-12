@@ -6,15 +6,21 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>pl</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<string>Dwupanel potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<string>Dwupanel potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<string>Dwupanel potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Dwupanel szuka dysków sieciowych, z którymi możesz się połączyć.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<string>Dwupanel potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Komandor potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
+	<string>Dwupanel potrzebuje dostępu, aby wyświetlać i kopiować pliki z tego miejsca.</string>
 </dict>
 </plist>
